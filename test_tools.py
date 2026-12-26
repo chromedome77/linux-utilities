@@ -81,6 +81,15 @@ class Emailme(Case):
         self.assertIn("Sent to me@example.org", out.getvalue())
         self.assertNotIn(os.uname().nodename.encode(), sent[0])
 
+    def test_prompt(self):
+        lines = iter(["ls", "-n *.txt", "mailme -n a.txt,b.txt", "nope", "--bad", "'open", "cd dir", "-n one", "-t", "q"])
+        with mock.patch("builtins.input", lambda _: next(lines)), mock.patch("sys.argv", ["emailme", "-t"]), \
+             mock.patch("sys.stderr", io.StringIO()), redirect_stdout(io.StringIO()) as out:
+            E.main()
+        self.assertEqual(next(lines, "end"), "end")
+        for text in ("dir/", "(3 files", "(2 files", "nothing was sent: nope", "one.zip (1 file"):
+            self.assertIn(text, out.getvalue())
+
     def test_odd_name_in_subject(self):
         Path("new\nline").write_text("x")
         E.letter("a@b.c", ["a@b.c"], [Path("new\nline")], "n\n.zip", b"", [(None, "new\nline")]).as_bytes()
@@ -99,7 +108,7 @@ class Tools(Case):
             (home/"apps/local.tools.gone.desktop").write_text("")
             T.sync(tools)
             self.assertEqual((home/"bin/tools").read_text(), "mine")
-            self.assertEqual(sorted(p.name for p in (home/"bin").iterdir()), ["emailme", "tools"])
+            self.assertEqual(sorted(p.name for p in (home/"bin").iterdir()), ["emailme", "mailme", "tools"])
             self.assertEqual(sorted(p.name for p in (home/"apps").iterdir()), ["local.tools.emailme.desktop", "local.tools.tools.desktop"])
 
 

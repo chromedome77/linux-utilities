@@ -4,7 +4,7 @@
 # usage: tools [WORDS]   words search the names and keywords
 # keywords: cli, commands, menu, list, help, terminal, scripts, repl
 # icon: utilities-terminal
-"""Every executable file in this folder is a tool. Its "# title: about: usage: keywords: icon:" lines at the top are all there is to
+"""Every executable file in this folder is a tool. Its "# title: about: usage: keywords: icon: also:" lines at the top are all there is to
 fill in: this menu, the command in ~/.local/bin and the launcher that Spotlight finds are made from them at each start."""
 import os, re, readline, subprocess, sys
 from pathlib import Path
@@ -20,15 +20,15 @@ def load():
         if re.fullmatch(r"[A-Za-z0-9][\w.-]*", path.name) and path.is_file() and os.access(path, os.X_OK):
             with path.open(errors="replace") as fp:
                 head = "".join(line for _, line in zip(range(20), fp))
-            facts = {k: " ".join(v.split()) for k, v in re.findall(r"^(?:#|//) (title|about|usage|keywords|icon): (.+)$", head, re.M)}
-            found[path.name] = {"title": path.name, "about": "", "usage": path.name, "keywords": "", "icon": "utilities-terminal"} | facts
+            facts = {k: " ".join(v.split()) for k, v in re.findall(r"^(?:#|//) (title|about|usage|keywords|icon|also): (.+)$", head, re.M)}
+            found[path.name] = {"title": path.name, "about": "", "usage": path.name, "keywords": "", "icon": "utilities-terminal", "also": ""} | facts
     return found
 
 
 def entry(name, t):
     # Native's Spotlight up to 0.4.0-27 reads only names, so the name says command and purpose. It also leaves out
     # Terminal=true, which is why foot is called here.
-    words = "".join(w.strip().replace(";", " ")+";" for w in [name, *t["keywords"].split(",")] if w.strip())
+    words = "".join(w.strip().replace(";", " ")+";" for w in [name, *t["also"].split(), *t["keywords"].split(",")] if w.strip())
     start = f'"{HERE}/tools"'+("" if name == "tools" else f" --open {name}")
     text = lambda s: s.replace("\\", "\\\\")
     return (f"[Desktop Entry]\nType=Application\nName={text(name+': '+t['title'])}\nComment={text(t['about'])}\nKeywords={text(words)}\n"
@@ -37,20 +37,23 @@ def entry(name, t):
 
 def sync(tools):
     """Only touches its own: links that lead into this folder, and launchers with its prefix."""
+    links = {n: name for name, t in tools.items() for n in (name, *t["also"].split()) if n == name or n not in tools and "/" not in n}
     BIN.mkdir(parents=True, exist_ok=True)
     APPS.mkdir(parents=True, exist_ok=True)
     for link in BIN.iterdir():
-        if link.is_symlink() and Path(os.readlink(link)).parent == HERE and link.name not in tools:
+        if link.is_symlink() and Path(os.readlink(link)).parent == HERE and link.name not in links:
             link.unlink()
     for old in APPS.glob(PREFIX+"*.desktop"):
         if old.name[len(PREFIX):-8] not in tools:
             old.unlink()
-    for name, t in tools.items():
-        link, launcher, text = BIN/name, APPS/f"{PREFIX}{name}.desktop", entry(name, t)
+    for n, name in links.items():
+        link = BIN/n
         if not os.path.lexists(link):
             link.symlink_to(HERE/name)
         elif not link.is_symlink() or Path(os.readlink(link)) != HERE/name:
             print(f"{link} is something else and stays; start this one as {HERE/name}")
+    for name, t in tools.items():
+        launcher, text = APPS/f"{PREFIX}{name}.desktop", entry(name, t)
         if not launcher.exists() or launcher.read_text() != text:
             part = launcher.with_suffix(".part")
             part.write_text(text)
@@ -59,7 +62,7 @@ def sync(tools):
 
 def search(tools, words):
     words = words.casefold().split()
-    return [n for n, t in tools.items() if all(w in " ".join((n, t["title"], t["about"], t["keywords"])).casefold() for w in words)]
+    return [n for n, t in tools.items() if all(w in " ".join((n, t["title"], t["about"], t["also"], t["keywords"])).casefold() for w in words)]
 
 
 def show(tools, names):
@@ -98,6 +101,8 @@ def menu(tools, names):
         place = str(Path.cwd()).replace(str(HOME), "~", 1)
         line = ask(f"{place} › ")
         first, _, rest = line.partition(" ")
+        if name := next((n for n, t in tools.items() if first in t["also"].split()), None):
+            first, line = name, f"{name} {rest}".strip()
         if not line:
             continue
         if line in ("q", "quit", "exit"):
