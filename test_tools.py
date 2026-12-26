@@ -120,22 +120,79 @@ class Mailme(Case):
 
 
 class Tools(Case):
-    def test_search_and_sync(self):
-        home = Path(self.tmp.name)/"home"
-        with mock.patch.multiple(T, BIN=home/"bin", APPS=home/"apps"), redirect_stdout(io.StringIO()):
+    def setUp(self):
+        super().setUp()
+        root = Path(self.tmp.name)/"root"
+        self.mine, self.bin, self.apps, self.old_bin = root/"Tools", root/"all/bin", root/"all/share/applications", root/"home/bin"
+        for d in (self.mine, self.bin, self.apps, self.old_bin, root/"home/apps", root/"system"):
+            d.mkdir(parents=True)
+        self.asked, self.yes = [], True
+        def admin(why, *command):
+            self.asked.append(why)
+            return self.yes and T.subprocess.run(command).returncode == 0
+        p = mock.patch.multiple(T, MINE=self.mine, ALL=root/"all", BIN=self.bin, APPS=self.apps, OLD=(self.old_bin, root/"home/apps"),
+                                SYSTEM=str(root/"system"), admin=admin)
+        p.start()
+        self.addCleanup(p.stop)
+        self.root = root
+
+    def tool(self, name, head="# also: other", mode=0o700, folder=None):
+        path = (folder or self.mine)/name
+        path.write_text(f"#!/bin/sh\n{head}\necho {name}\n")
+        path.chmod(mode)
+        return path
+
+    def sync(self):
+        with redirect_stdout(io.StringIO()) as self.out:
+            return T.sync(T.load())
+
+    def test_copies_for_everybody_once(self):
+        self.tool("one")
+        (self.old_bin/"one").symlink_to(self.mine/"one")
+        (self.old_bin/"else").symlink_to("/usr/bin/true")
+        self.assertTrue(self.sync())
+        self.assertEqual((self.bin/"one").stat().st_mode & 0o777, 0o755)
+        self.assertEqual(os.readlink(self.bin/"other"), "one")
+        self.assertEqual(T.published(), {"one": T.ME})
+        self.assertEqual([p.name for p in self.old_bin.iterdir()], ["else"])
+        self.assertTrue(self.sync())
+        self.assertEqual(len(self.asked), 1)
+        self.tool("one", "# title: New")
+        self.assertTrue(self.sync())
+        self.assertIn("New", (self.bin/"one").read_text())
+        self.assertFalse(os.path.lexists(self.bin/"other"))
+
+    def test_leaves_others_alone(self):
+        for name in ("foreign", "theirs", "ls"):
+            self.tool(name, "")
+        self.tool("foreign", "# x", folder=self.bin)
+        self.tool("theirs", "# x", folder=self.bin)
+        (self.apps/"local.tools.theirs.desktop").write_text("X-Tools-From=somebody else\n")
+        self.tool("ls", "", 0o755, self.root/"system")
+        (self.old_bin/"foreign").symlink_to(self.mine/"foreign")
+        self.assertFalse(self.sync())
+        self.assertTrue((self.old_bin/"foreign").is_symlink())
+        self.assertEqual((self.asked, sorted(p.name for p in self.bin.iterdir())), ([], ["foreign", "theirs"]))
+        (self.mine/"theirs").unlink()
+        self.sync()
+        self.assertTrue((self.bin/"theirs").exists())
+
+    def test_deleted_and_refused(self):
+        self.tool("one")
+        self.yes = False
+        (self.old_bin/"one").symlink_to(self.mine/"one")
+        self.assertFalse(self.sync())
+        self.assertTrue((self.old_bin/"one").is_symlink())
+        self.yes = True
+        self.sync()
+        (self.mine/"one").unlink()
+        self.assertTrue(self.sync())
+        self.assertEqual((list(self.bin.iterdir()), list(self.apps.iterdir())), ([], []))
+
+    def test_search(self):
+        with mock.patch.object(T, "MINE", T.HERE):
             tools = T.load()
-            self.assertEqual((sorted(tools), T.search(tools, "gmail zip")), (["mailme", "tools"], ["mailme"]))
-            (home/"bin").mkdir(parents=True)
-            (home/"bin/tools").write_text("mine")
-            (home/"bin/gone").symlink_to(T.HERE/"gone")
-            (home/"bin/mailme").symlink_to(T.HERE/"former-name")
-            (home/"apps").mkdir()
-            (home/"apps/local.tools.gone.desktop").write_text("")
-            T.sync(tools)
-            self.assertEqual((home/"bin/tools").read_text(), "mine")
-            self.assertEqual((home/"bin/mailme").readlink(), T.HERE/"mailme")
-            self.assertEqual(sorted(p.name for p in (home/"bin").iterdir()), ["emailme", "mailme", "tools"])
-            self.assertEqual(sorted(p.name for p in (home/"apps").iterdir()), ["local.tools.mailme.desktop", "local.tools.tools.desktop"])
+        self.assertEqual((sorted(tools), T.search(tools, "gmail zip")), (["mailme", "tools"], ["mailme"]))
 
 
 if __name__ == "__main__":

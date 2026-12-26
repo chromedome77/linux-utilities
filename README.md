@@ -1,11 +1,15 @@
-# Tools
+# Linux Utilities
 
-Every executable file in this folder is a command. `tools` is the menu; it also puts each command on the PATH and into Spotlight.
+Just a good spot for me to keep these simple utils.
 
-- `mailme FILE...` zips and mails files to yourself through Gmail. Also `*.pdf`, `a.txt,b.txt`, folders, `--to ADDRESS`, `-n` to only look, `-t` or `--interactive` for a prompt of its own. The old name `emailme` still works: Finder in Native up to 0.4.0-29 calls it. First time: `mailme password`, or `mailme password abcd efgh ijkl mnop`. The app password is kept in the login keyring.
+Every executable file in this folder is a command. `tools` is the menu; it also copies new and changed commands to `/usr/local/bin` and their Spotlight launchers to `/usr/local/share/applications`, for every account of the computer.
+
+The copies belong to the administrator, so copying asks for approval once. A program of the same name that is not yours stays as it is, and system commands are never hidden. Everybody can read the copies: no passwords or keys in a tool. Other accounts do the same with their own `~/Tools`.
+
+- `mailme FILE...` zips and mails files to yourself through Gmail. Also `*.pdf`, `a.txt,b.txt`, folders, `--to ADDRESS`, `-n` to only look, `-t` or `--interactive` for a prompt of its own. The old name `emailme` still works. First time: `mailme password`, or `mailme password abcd efgh ijkl mnop`. The app password is kept in the login keyring.
 - `tools [WORDS]` finds and runs them.
 
-A new tool: put an executable file here with these lines at the top, and start `tools` once.
+A new tool: put an executable file here with these lines at the top, and start `tools` once (`tools --sync` only copies).
 
     # title: What Spotlight shows
     # about: One sentence for the menu
@@ -14,6 +18,6 @@ A new tool: put an executable file here with these lines at the top, and start `
     # icon: utilities-terminal
     # also: other names
 
-On another computer: clone this into `~/Tools`, run `./tools`, then `mailme password`. It needs Python, `libsecret`, a keyring and `foot`. No address or password is ever in this folder, so none can be uploaded with it.
+On another computer: clone this into `~/Tools`, run `./tools`, allow the copying, then `mailme password`. It needs Python, `libsecret`, a keyring, `foot`, and `pkexec` for the copying. No address or password is ever in this folder, so none can be uploaded with it.
 
 Tests: `python3 -m unittest`

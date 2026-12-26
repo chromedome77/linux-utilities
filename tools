@@ -1,63 +1,113 @@
 #!/usr/bin/python3 -I
 # title: Tools Menu
-# about: Looks up and runs the tools in this folder
+# about: Looks up and runs the command-line tools of this computer
 # usage: tools [WORDS]   words search the names and keywords
 # keywords: cli, commands, menu, list, help, terminal, scripts, repl
 # icon: utilities-terminal
-"""Every executable file in this folder is a tool. Its "# title: about: usage: keywords: icon: also:" lines at the top are all there is to
-fill in: this menu, the command in ~/.local/bin and the launcher that Spotlight finds are made from them at each start."""
-import os, re, readline, subprocess, sys
+"""Every executable file in ~/Tools is a tool of this person. Its "# title: about: usage: keywords: icon: also:" lines at the top are all there
+is to fill in. New and changed ones are copied for every account: the command to /usr/local/bin, a launcher for Spotlight beside it.
+Copies, because nobody else can look into a home. The administrator owns them, because /usr/local/bin comes before /usr/bin for everybody."""
+import grp, os, pwd, re, readline, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
+HOME, ME = Path.home(), pwd.getpwuid(os.getuid()).pw_name
+ALL, SYSTEM, PREFIX = Path("/usr/local"), "/usr/bin", "local.tools."
+BIN, APPS = ALL/"bin", ALL/"share/applications"
 HERE = Path(__file__).resolve().parent
-HOME = Path.home()
-BIN, APPS, PREFIX = HOME/".local/bin", HOME/".local/share/applications", "local.tools."
+MINE = HOME/"Tools" if HERE == BIN else HERE
+OLD = HOME/".local/bin", HOME/".local/share/applications"       # where they were for one person only, until 2026-12-26
+
+
+def facts(path):
+    with path.open(errors="replace") as fp:
+        head = "".join(line for _, line in zip(range(20), fp))
+    told = {k: " ".join(v.split()) for k, v in re.findall(r"^(?:#|//) (title|about|usage|keywords|icon|also): (.+)$", head, re.M)}
+    return {"title": path.name, "about": "", "usage": path.name, "keywords": "", "icon": "utilities-terminal", "also": ""} | told
 
 
 def load():
-    found = {}
-    for path in sorted(HERE.iterdir()):
-        if re.fullmatch(r"[A-Za-z0-9][\w.-]*", path.name) and path.is_file() and os.access(path, os.X_OK):
-            with path.open(errors="replace") as fp:
-                head = "".join(line for _, line in zip(range(20), fp))
-            facts = {k: " ".join(v.split()) for k, v in re.findall(r"^(?:#|//) (title|about|usage|keywords|icon|also): (.+)$", head, re.M)}
-            found[path.name] = {"title": path.name, "about": "", "usage": path.name, "keywords": "", "icon": "utilities-terminal", "also": ""} | facts
-    return found
+    """This person's own tools."""
+    return {p.name: facts(p) for p in sorted(MINE.iterdir()) if re.fullmatch(r"[A-Za-z0-9][\w.-]*", p.name) and p.is_file() and os.access(p, os.X_OK)} \
+        if MINE.is_dir() else {}
+
+
+def published():
+    """{tool in /usr/local/bin: whose it is}"""
+    return {name: (re.findall(r"^X-Tools-From=(.+)$", p.read_text(), re.M) or [""])[0] for p in sorted(APPS.glob(PREFIX+"*.desktop"))
+            if (BIN/(name := p.name[len(PREFIX):-8])).is_file()}
 
 
 def entry(name, t):
     # Native's Spotlight up to 0.4.0-27 reads only names, so the name says command and purpose. It also leaves out
     # Terminal=true, which is why foot is called here.
     words = "".join(w.strip().replace(";", " ")+";" for w in [name, *t["also"].split(), *t["keywords"].split(",")] if w.strip())
-    start = f'"{HERE}/tools"'+("" if name == "tools" else f" --open {name}")
+    start = f"{BIN}/tools"+("" if name == "tools" else f" --open {name}")
     text = lambda s: s.replace("\\", "\\\\")
     return (f"[Desktop Entry]\nType=Application\nName={text(name+': '+t['title'])}\nComment={text(t['about'])}\nKeywords={text(words)}\n"
-            f"Exec=foot --app-id={PREFIX}{name} --title={name} {start}\nIcon={t['icon']}\nTerminal=false\nCategories=Utility;\n")
+            f"Exec=foot --app-id={PREFIX}{name} --title={name} {start}\nIcon={t['icon']}\nTerminal=false\nCategories=Utility;\nX-Tools-From={ME}\n")
+
+
+def admin(why, *command):
+    """The dialog of pacific-admin is for administrators. Anybody else gets the system's, where an administrator can type a password."""
+    ours = shutil.which("pacific-admin", path=SYSTEM)
+    ours = ours if ours and ME in grp.getgrnam("wheel").gr_mem else None
+    code = subprocess.run([*([ours, "--why", why] if ours else ["/usr/bin/pkexec"]), *command]).returncode
+    if ours and code == 125 and sys.stdin.isatty():         # it could not ask, for example without a desktop; 126 would be a no
+        print(f"{why}\nThis runs as administrator:\n  {' '.join(command)}\nCtrl+C or closing the window cancels.")
+        code = subprocess.run(["/usr/bin/sudo", "-k", *command]).returncode
+    return code == 0
 
 
 def sync(tools):
-    """Only touches its own: links that lead into this folder, and launchers with its prefix."""
-    links = {n: name for name, t in tools.items() for n in (name, *t["also"].split()) if n == name or n not in tools and "/" not in n}
-    BIN.mkdir(parents=True, exist_ok=True)
-    APPS.mkdir(parents=True, exist_ok=True)
-    for link in BIN.iterdir():
-        if link.is_symlink() and (to := Path(os.readlink(link))).parent == HERE and to.name != links.get(link.name):
+    """Copies what is new or different, and takes away what this person deleted. Never touches a program that is not theirs.
+    True if everything is in place."""
+    whose, fine, new, wanted = published(), True, [], set()
+    with tempfile.TemporaryDirectory() as tmp:
+        stage, apps = Path(tmp, "bin"), Path(tmp, "share/applications")
+        stage.mkdir()
+        apps.mkdir(parents=True)
+        for name, t in tools.items():
+            taken = lambda n, own: shutil.which(n, path=SYSTEM) or os.path.lexists(BIN/n) and not own
+            if taken(name, whose.get(name) == ME):
+                print(f"{name}: there is another program of this name, so yours is not copied. Give it another name.")
+                fine = False
+                continue
+            links = []
+            for n in t["also"].split():
+                link = BIN/n
+                if n in tools or not re.fullmatch(r"[A-Za-z0-9][\w.-]*", n) or taken(n, link.is_symlink() and os.readlink(link) == name):
+                    print(f"{name}: the other name {n} is taken and left out.")
+                else:
+                    links.append(n)
+            wanted |= {name, *links}
+            text, launcher = entry(name, t), f"{PREFIX}{name}.desktop"
+            if name in whose and (BIN/name).read_bytes() == (MINE/name).read_bytes() and (APPS/launcher).read_text() == text \
+                    and all((BIN/n).is_symlink() for n in links):
+                continue
+            new.append(name)
+            shutil.copyfile(MINE/name, stage/name)
+            (stage/name).chmod(0o755)
+            for n in links:
+                (stage/n).symlink_to(name)
+            (apps/launcher).write_text(text)
+            (apps/launcher).chmod(0o644)
+        # Without preserving modes: cp then leaves the folders that exist as they are. A running tool keeps its old file.
+        if new and not admin(f"Make these tools available to every account: {', '.join(new)}", "/usr/bin/cp", "-r", "--remove-destination", "-t", str(ALL),
+                             str(stage), str(Path(tmp, "share"))):
+            print("Not copied to /usr/local/bin: "+", ".join(new))
+            return False
+    gone = [n for n, who in whose.items() if who == ME and n not in tools]
+    rest = [BIN/n for n in gone]+[APPS/f"{PREFIX}{n}.desktop" for n in gone]
+    rest += [p for p in BIN.iterdir() if p.is_symlink() and whose.get(os.readlink(p)) == ME and p.name not in wanted]
+    if rest and MINE.is_dir() and not admin("Remove tools that are no longer in "+str(MINE), "/usr/bin/rm", "-f", *map(str, rest)):
+        fine = False
+    for link in OLD[0].glob("*"):                   # they would come first on the PATH
+        if link.is_symlink() and (to := Path(os.readlink(link))).parent == MINE and (to.name in wanted or not to.exists()):
             link.unlink()
-    for old in APPS.glob(PREFIX+"*.desktop"):
-        if old.name[len(PREFIX):-8] not in tools:
+    for old in OLD[1].glob(PREFIX+"*.desktop"):
+        if (name := old.name[len(PREFIX):-8]) in wanted or name not in tools:
             old.unlink()
-    for n, name in links.items():
-        link = BIN/n
-        if not os.path.lexists(link):
-            link.symlink_to(HERE/name)
-        elif not link.is_symlink() or Path(os.readlink(link)) != HERE/name:
-            print(f"{link} is something else and stays; start this one as {HERE/name}")
-    for name, t in tools.items():
-        launcher, text = APPS/f"{PREFIX}{name}.desktop", entry(name, t)
-        if not launcher.exists() or launcher.read_text() != text:
-            part = launcher.with_suffix(".part")
-            part.write_text(text)
-            part.replace(launcher)
+    return fine
 
 
 def search(tools, words):
@@ -73,7 +123,7 @@ def show(tools, names):
 
 def run(line):
     """By bash, so stars, quotes and ~ work as usual."""
-    env = os.environ | {"PATH": f"{HERE}:{os.environ.get('PATH', '/usr/bin')}"}
+    env = os.environ | {"PATH": f"{BIN}:{MINE}:{os.environ.get('PATH', '/usr/bin')}"}
     try:
         subprocess.run(["bash", "-c", line], env=env)
     except KeyboardInterrupt:
@@ -127,9 +177,11 @@ def menu(tools, names):
 
 def main(args):
     tools = load()
-    sync(tools)
     if args == ["--sync"]:
-        return
+        sys.exit(not sync(tools))
+    if sys.stdin.isatty():
+        sync(tools)
+    tools = dict(sorted(({n: facts(BIN/n) for n in published()} | tools).items()))
     readline.set_completer_delims(" \t\n,\"'")
     readline.parse_and_bind("tab: complete")
     if args[:1] == ["--open"] and len(args) == 2 and args[1] in tools:      # from Spotlight: this tool first, then the menu
