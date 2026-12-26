@@ -81,6 +81,25 @@ class Mailme(Case):
         self.assertIn("Sent to me@example.org", out.getvalue())
         self.assertNotIn(os.uname().nodename.encode(), sent[0])
 
+    def test_password(self):
+        kept, tried = [], []
+        def secret(*args, **more):
+            if args[0] == "store":
+                kept[:] = [more["input"]]
+            return mock.Mock(stdout=kept[0] if kept else "", returncode=0)
+        with mock.patch.object(E, "secret", secret), mock.patch.object(E, "connect", lambda *a: tried.append(a) or mock.Mock()), \
+             mock.patch("sys.stdin.isatty", lambda: True, create=True), mock.patch("builtins.input", lambda _: "me@example.org"), \
+             mock.patch.object(E.getpass, "getpass", lambda _: "new one"), redirect_stdout(io.StringIO()) as out:
+            for args in (["password", "abcd", "efgh"], ["password", "ijkl mnop"], ["password"]):
+                with mock.patch("sys.argv", ["mailme", *args]):
+                    E.main()
+            self.assertEqual(tried, [("me@example.org", p) for p in ("abcdefgh", "ijklmnop", "newone")])
+            self.assertEqual(E.account(), ("me@example.org", "newone"))
+            with mock.patch.object(E, "connect", side_effect=E.Problem("refused")), self.assertRaises(E.Problem):
+                E.main(["password", "wrong"])
+            self.assertEqual(E.account()[1], "newone")
+        self.assertNotIn("efgh", out.getvalue())
+
     def test_prompt(self):
         lines = iter(["ls", "-n *.txt", "mailme -n a.txt,b.txt", "nope", "--bad", "'open", "cd dir", "-n one", "-t", "q"])
         with mock.patch("builtins.input", lambda _: next(lines)), mock.patch("sys.argv", ["mailme", "-t"]), \

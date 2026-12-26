@@ -2,7 +2,7 @@
 
 Every executable file in this folder is a command. `tools` is the menu; it also puts each command on the PATH and into Spotlight.
 
-- `mailme FILE...` zips and mails files to yourself through Gmail. Also `*.pdf`, `a.txt,b.txt`, folders, `--to ADDRESS`, `-n` to only look, `-t` or `--interactive` for a prompt of its own. The old name `emailme` still works: Finder in Native up to 0.4.0-29 calls it. First time: `mailme --setup`. The app password is kept in the login keyring.
+- `mailme FILE...` zips and mails files to yourself through Gmail. Also `*.pdf`, `a.txt,b.txt`, folders, `--to ADDRESS`, `-n` to only look, `-t` or `--interactive` for a prompt of its own. The old name `emailme` still works: Finder in Native up to 0.4.0-29 calls it. First time: `mailme password`, or `mailme password abcd efgh ijkl mnop`. The app password is kept in the login keyring.
 - `tools [WORDS]` finds and runs them.
 
 A new tool: put an executable file here with these lines at the top, and start `tools` once.

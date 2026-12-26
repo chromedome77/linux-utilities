@@ -153,15 +153,18 @@ def connect(user, password):
         server.login(user, password)
         return server
     except smtplib.SMTPAuthenticationError:
-        raise Problem(f"Google refused the address or the app password. Set it again with: {NAME} --setup")
+        raise Problem(f"Google refused the address or the app password. Set it again with: {NAME} password")
 
 
-def setup():
-    if not sys.stdin.isatty():
-        raise Problem(f"Not set up yet. Run in a terminal: {NAME} --setup")
-    print("Set up once. You need an app password from Google (2-Step Verification must be on):\n  https://myaccount.google.com/apppasswords")
-    user = input("Gmail address: ").strip()
-    password = "".join(getpass.getpass("App password (stays hidden): ").split())
+def setup(password=""):
+    """Asks for what is missing. Saves only what Google has accepted."""
+    known = account()
+    if not sys.stdin.isatty() and not (known and password):
+        raise Problem(f"Not set up yet. Run in a terminal: {NAME} password")
+    if not password:
+        print("You need an app password from Google (2-Step Verification must be on):\n  https://myaccount.google.com/apppasswords")
+    user = input(f"Gmail address{f' [{known[0]}]' if known else ''}: ").strip() or (known[0] if known else "") if not (known and password) else known[0]
+    password = "".join((password or getpass.getpass("App password (stays hidden): ")).split())
     if "@" not in user or not password:
         raise Problem("Cancelled, nothing was saved.")
     connect(user, password).quit()
@@ -206,6 +209,12 @@ def interactive():
 
 
 def main(args=None):
+    given = sys.argv[1:] if args is None else args
+    if given[:1] == ["password"]:                   # a file of this name goes as ./password
+        setup(" ".join(given[1:]))
+        if given[1:] and args is None:
+            print("Your shell may keep that line in its history. Without the password behind it, the command asks and shows nothing.")
+        return
     p = argparse.ArgumentParser(prog=NAME, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("files", nargs="*", metavar="FILE", help="files, folders, 'patterns*' or lists,with,commas")
     p.add_argument("-t", "--interactive", action="store_true", help="a prompt of its own, for several mails")
@@ -213,7 +222,7 @@ def main(args=None):
     p.add_argument("-s", "--subject")
     p.add_argument("-m", "--message", help="a text above the list of files")
     p.add_argument("-n", "--dry-run", action="store_true", help="show what would be sent, and send nothing")
-    p.add_argument("--setup", action="store_true", help="set or change the Gmail address and app password")
+    p.add_argument("--setup", action="store_true", help="set or change the Gmail address and app password; the same as: mailme password [APP PASSWORD]")
     p.add_argument("--forget", action="store_true", help="remove them from the keyring")
     o = p.parse_args(args)
     if o.forget:
