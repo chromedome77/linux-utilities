@@ -2,6 +2,8 @@
 
 Just a good spot for me to keep these simple utils.
 
+> **Status: Alpha.** This is where I store my projects in their current state. They are early versions: things can change or break, and they have only been used on Arch Linux so far.
+
 Every executable file in this folder is a command. `tools` is the menu; it also copies new and changed commands to `/usr/local/bin` and their Spotlight launchers to `/usr/local/share/applications`, for every account of the computer.
 
 The copies belong to the administrator, so copying asks for approval once. A program of the same name that is not yours stays as it is, and system commands are never hidden. Everybody can read the copies: no passwords or keys in a tool. Other accounts do the same with their own `~/Tools`.
