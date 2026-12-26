@@ -14,4 +14,6 @@ A new tool: put an executable file here with these lines at the top, and start `
     # icon: utilities-terminal
     # also: other names
 
+On another computer: clone this into `~/Tools`, run `./tools`, then `mailme password`. It needs Python, `libsecret`, a keyring and `foot`. No address or password is ever in this folder, so none can be uploaded with it.
+
 Tests: `python3 -m unittest`
