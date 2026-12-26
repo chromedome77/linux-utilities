@@ -21,3 +21,9 @@ A new tool: put an executable file here with these lines at the top, and start `
 On another computer: clone this into `~/Tools`, run `./tools`, allow the copying, then `mailme password`. It needs Python, `libsecret`, a keyring, `foot`, and `pkexec` for the copying. No address or password is ever in this folder, so none can be uploaded with it.
 
 Tests: `python3 -m unittest`
+
+## License
+
+Free to use, change and share for any noncommercial purpose, under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). Commercial use is not allowed.
+
+Required Notice: Copyright 2026 chromedome77 (https://github.com/chromedome77/linux-utilities)
