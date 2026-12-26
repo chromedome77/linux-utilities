@@ -50,7 +50,8 @@ def contents(items):
         if real in seen:
             return
         seen.add(real)
-        base = here if top.is_relative_to(here) and top != here else top.parent
+        # Finder starts this in /, and home/<account>/... is no name for a file in a zip.
+        base = here if top.is_relative_to(here) and top != here and here not in Path.home().parents else top.parent
         name = str(path.relative_to(base))
         if name in names:
             name = str(path).lstrip("/")

@@ -57,6 +57,11 @@ class Mailme(Case):
         self.assertEqual(len({n for _, n in rows}), 4)
         self.assertFalse([n for _, n in rows if n.startswith(("/", "..")) or ".." in n.split("/")])
 
+    def test_from_the_root_as_finder_does(self):
+        paths = [os.path.abspath(p) for p in ("a.txt", "dir")]
+        os.chdir("/")
+        self.assertEqual([n for _, n in E.contents(E.find(paths))[0]], ["a.txt", "dir/one", "dir/sub/.two"])
+
     def test_archive_goes_as_it_is(self):
         Path("x.zip").write_bytes(b"PK")
         self.assertEqual(E.attachment(E.find(["x.zip"]))[:2], ("x.zip", b"PK"))
