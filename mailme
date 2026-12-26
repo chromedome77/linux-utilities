@@ -1,11 +1,11 @@
 #!/usr/bin/python3 -I
 # title: Email Files to Me
 # about: Zips files and folders and mails them to you through Gmail
-# usage: emailme FILE...   also *.pdf, a.txt,b.txt,c.txt or a folder; emailme -t for a prompt of its own
-# also: mailme
+# usage: mailme FILE...   also *.pdf, a.txt,b.txt,c.txt or a folder; mailme -t for a prompt of its own
+# also: emailme
 # keywords: mail, email, gmail, send, attach, attachment, zip, archive, share, files, folder
 # icon: internet-mail
-"""Every way of naming files works: emailme report.pdf · emailme *.jpg · emailme a.txt,b.txt · emailme Photos '*.md,Notes'
+"""Every way of naming files works: mailme report.pdf · mailme *.jpg · mailme a.txt,b.txt · mailme Photos '*.md,Notes'
 Everything goes into one zip; a single file that is already an archive is sent as it is."""
 import argparse, getpass, glob, io, json, os, readline, shlex, smtplib, ssl, subprocess, sys, time, zipfile
 from email.message import EmailMessage
@@ -15,8 +15,8 @@ from pathlib import Path
 HOST = "smtp.gmail.com"
 LIMIT = 25_000_000          # Gmail's limit for attachments, before encoding
 ARCHIVES = (".zip", ".7z", ".rar", ".gz", ".tgz", ".xz", ".bz2", ".zst")
-KEY = ("service", "emailme")
-NAME = Path(sys.argv[0]).name if Path(sys.argv[0]).name == "mailme" else "emailme"
+KEY = ("service", "mailme")
+NAME = "mailme"
 
 
 class Problem(Exception):
@@ -165,7 +165,7 @@ def setup():
     if "@" not in user or not password:
         raise Problem("Cancelled, nothing was saved.")
     connect(user, password).quit()
-    kept = secret("store", "--label=emailme (Gmail app password)", *KEY, input=json.dumps([user, password]))
+    kept = secret("store", "--label=mailme (Gmail app password)", *KEY, input=json.dumps([user, password]))
     if kept.returncode:
         raise Problem("The keyring didn't take it: "+kept.stderr.strip())
     print("Works. Saved in your login keyring.")
@@ -189,7 +189,7 @@ def interactive():
             return
         try:
             words = shlex.split(line)
-            if words[:1] in (["emailme"], ["mailme"]):
+            if words[:1] in ([NAME], ["emailme"]):
                 words = words[1:]
             if words[:1] == ["cd"] and len(words) < 3:
                 os.chdir(os.path.expanduser((words+["~"])[1]))

@@ -41,7 +41,7 @@ def sync(tools):
     BIN.mkdir(parents=True, exist_ok=True)
     APPS.mkdir(parents=True, exist_ok=True)
     for link in BIN.iterdir():
-        if link.is_symlink() and Path(os.readlink(link)).parent == HERE and link.name not in links:
+        if link.is_symlink() and (to := Path(os.readlink(link))).parent == HERE and to.name != links.get(link.name):
             link.unlink()
     for old in APPS.glob(PREFIX+"*.desktop"):
         if old.name[len(PREFIX):-8] not in tools:

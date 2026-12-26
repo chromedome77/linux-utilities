@@ -13,7 +13,7 @@ def load(name):
 
 
 import sys; sys.dont_write_bytecode = True
-E, T = load("emailme"), load("tools")
+E, T = load("mailme"), load("tools")
 
 
 class Case(unittest.TestCase):
@@ -32,7 +32,7 @@ class Case(unittest.TestCase):
         return [i.name for i in E.find(words)]
 
 
-class Emailme(Case):
+class Mailme(Case):
     def test_ways_of_naming(self):
         self.assertEqual(self.names("a.txt"), ["a.txt"])
         self.assertEqual(self.names("a.txt,b.txt, dir"), ["a.txt", "b.txt", "dir"])
@@ -72,7 +72,7 @@ class Emailme(Case):
             def send_message(self, mail): sent.append(mail.as_bytes()); return {}
             def close(self): pass
         with mock.patch.object(E, "account", lambda: ("me@example.org", "pw")), mock.patch.object(E, "connect", lambda *a: Server()), \
-             mock.patch("sys.argv", ["emailme", "a.txt,b.txt", "-m", "Hi"]), redirect_stdout(io.StringIO()) as out:
+             mock.patch("sys.argv", ["mailme", "a.txt,b.txt", "-m", "Hi"]), redirect_stdout(io.StringIO()) as out:
             E.main()
         mail = email.message_from_bytes(sent[0], policy=email.policy.default)
         self.assertEqual((mail["To"], mail["Subject"]), ("me@example.org", "a.txt, b.txt"))
@@ -83,7 +83,7 @@ class Emailme(Case):
 
     def test_prompt(self):
         lines = iter(["ls", "-n *.txt", "mailme -n a.txt,b.txt", "nope", "--bad", "'open", "cd dir", "-n one", "-t", "q"])
-        with mock.patch("builtins.input", lambda _: next(lines)), mock.patch("sys.argv", ["emailme", "-t"]), \
+        with mock.patch("builtins.input", lambda _: next(lines)), mock.patch("sys.argv", ["mailme", "-t"]), \
              mock.patch("sys.stderr", io.StringIO()), redirect_stdout(io.StringIO()) as out:
             E.main()
         self.assertEqual(next(lines, "end"), "end")
@@ -100,16 +100,18 @@ class Tools(Case):
         home = Path(self.tmp.name)/"home"
         with mock.patch.multiple(T, BIN=home/"bin", APPS=home/"apps"), redirect_stdout(io.StringIO()):
             tools = T.load()
-            self.assertEqual((sorted(tools), T.search(tools, "gmail zip")), (["emailme", "tools"], ["emailme"]))
+            self.assertEqual((sorted(tools), T.search(tools, "gmail zip")), (["mailme", "tools"], ["mailme"]))
             (home/"bin").mkdir(parents=True)
             (home/"bin/tools").write_text("mine")
             (home/"bin/gone").symlink_to(T.HERE/"gone")
+            (home/"bin/mailme").symlink_to(T.HERE/"former-name")
             (home/"apps").mkdir()
             (home/"apps/local.tools.gone.desktop").write_text("")
             T.sync(tools)
             self.assertEqual((home/"bin/tools").read_text(), "mine")
+            self.assertEqual((home/"bin/mailme").readlink(), T.HERE/"mailme")
             self.assertEqual(sorted(p.name for p in (home/"bin").iterdir()), ["emailme", "mailme", "tools"])
-            self.assertEqual(sorted(p.name for p in (home/"apps").iterdir()), ["local.tools.emailme.desktop", "local.tools.tools.desktop"])
+            self.assertEqual(sorted(p.name for p in (home/"apps").iterdir()), ["local.tools.mailme.desktop", "local.tools.tools.desktop"])
 
 
 if __name__ == "__main__":
