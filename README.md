@@ -1,17 +1,69 @@
 # Linux Utilities
 
-Just a good spot for me to keep these simple utils.
+**22 commands** across the Linux and Nautica OS projects. This repository ships [`tools`](tools) and [`mailme`](mailme). The [command catalog](#command-catalog) also covers 20 commands installed separately.
 
-> **Status: Alpha.** This is where I store my projects in their current state. They are early versions: things can change or break, and they have only been used on Arch Linux so far.
+> **Alpha** · Tested on Arch Linux. Interfaces may change.
 
-Every executable file in this folder is a command. `tools` is the menu; it also copies new and changed commands to `/usr/local/bin` and their Spotlight launchers to `/usr/local/share/applications`, for every account of the computer.
+## Try it locally
 
-The copies belong to the administrator, so copying asks for approval once. A program of the same name that is not yours stays as it is, and system commands are never hidden. Everybody can read the copies: no passwords or keys in a tool. Other accounts do the same with their own `~/Tools`.
+From the repository directory, search the menu and preview an attachment. These examples run without installing anything or sending email.
 
-- `mailme FILE...` zips and mails files to yourself through Gmail. Also `*.pdf`, `a.txt,b.txt`, folders, `--to ADDRESS`, `-n` to only look, `-t` or `--interactive` for a prompt of its own. The old name `emailme` still works. First time: `mailme password`, or `mailme password abcd efgh ijkl mnop`. The app password is kept in the login keyring.
-- `tools [WORDS]` finds and runs them.
+```sh
+./tools mail </dev/null
+./mailme --dry-run README.md
+```
 
-A new tool: put an executable file here with these lines at the top, and start `tools` once (`tools --sync` only copies).
+## Command catalog
+
+### Included here
+
+| Command | What it does | Example |
+| --- | --- | --- |
+| [`tools`](tools) | Finds and runs registered utilities by name or keyword. | `tools mail` |
+| [`mailme`](mailme) | Packages files and folders and sends them through Gmail. | `mailme -n notes.txt` |
+
+`emailme` is an alias for `mailme`. The count treats aliases, subcommands and shell built-ins as part of their parent command.
+
+### Installed separately
+
+These commands come from other projects or desktop packages. Cloning this repository leaves them untouched. To check whether a command is available, run `command -v` followed by its name.
+
+| Area | Command | What it does |
+| --- | --- | --- |
+| Mail | `receivemail` | Reads the Gmail inbox using the account configured by `mailme`. |
+| Archives | `roller` | Creates, lists, tests and extracts archives. |
+| Packages | `ppm` | Inspects Linux packages and builds or installs Pacific packages. |
+| Scripts | `run-script` | Runs a shell script in its own directory and opens a terminal when needed. |
+| System | `tidefetch` | Prints a system summary with a choice of color themes. |
+| System | `pacific-net` | Reports network status, radio settings and device counts. |
+| System | `pacific-cpu-limit` | Checks and adjusts processor speed, power and temperature limits. |
+| Desktop | `pacific` | Builds, checks, converts, installs and runs Pacific apps. |
+| Desktop | `pacific-admin` | Shows a command for approval before running it with administrator privileges. |
+| Desktop | `pacific-cocoa` | Lists, registers and opens Cocoa apps. |
+| Desktop | `pacific-control` | Drives desktop tests from the terminal using Pacific Pilot. |
+| Desktop | `pacific-native` | Starts a private desktop and manages Native preferences, extensions and pending work. |
+| Diagnostics | `pacific-native-check` | Checks the installed desktop files, assets and layout. |
+| Diagnostics | `pacific-check-browser` | Checks that the desktop opens a test page in a browser. |
+| Recovery | `pacific-sentinel` | Tracks working desktop versions and restores packages or settings after a failed start. |
+| Recovery | `lifeline` | Checks system health and provides a local recovery console. |
+| Login | `pacific-login` | Shows or changes the login screen selected for the next restart. |
+| Updates | `pacific-update` | Submits a local Native package to the update service for verification and installation. |
+| Updates | `pacific-autoupdate` | Reviews available updates and manages the automatic update schedule. |
+| Shell | `shoal` | Starts an interactive shell with suggestions, folder shortcuts, aliases and keyring access. |
+
+## Set up the two included commands
+
+Clone this repository into `~/Tools`. The commands use Python 3. Gmail setup needs `secret-tool` from `libsecret` and an unlocked keyring. Spotlight launchers use `foot`. System-wide installation uses Pacific Admin or `pkexec`.
+
+1. Review the executable files in `~/Tools`. Everyone on the machine can read installed copies. Keep credentials and personal data out of these files.
+2. Run `./tools` in that folder. Approve the copy to install commands in `/usr/local/bin` and Spotlight launchers in `/usr/local/share/applications`. Use `./tools --sync` to synchronize without opening the menu. The installer preserves system commands and other accounts’ tools.
+3. Run `mailme password` and enter the Gmail app password at the hidden prompt. The login keyring stores the credentials. Use `mailme --forget` to remove them.
+
+By default, `mailme` sends to your own account. It accepts files, folders, patterns like `*.pdf` and comma-separated names like `a.txt,b.txt`. Use `--to ADDRESS` to choose a recipient, `-n` to preview, or `-t` for an interactive prompt.
+
+## Add a tool
+
+Place an executable in `~/Tools`, add the following metadata near the top and run `tools --sync`.
 
     # title: What Spotlight shows
     # about: One sentence for the menu
@@ -20,9 +72,9 @@ A new tool: put an executable file here with these lines at the top, and start `
     # icon: utilities-terminal
     # also: other names
 
-On another computer: clone this into `~/Tools`, run `./tools`, allow the copying, then `mailme password`. It needs Python, `libsecret`, a keyring, `foot`, and `pkexec` for the copying. No address or password is ever in this folder, so none can be uploaded with it.
+## Tests
 
-Tests: `python3 -m unittest`
+Run `python3 -m unittest` from the repository directory.
 
 ## License
 
