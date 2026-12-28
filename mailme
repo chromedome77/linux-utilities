@@ -52,9 +52,12 @@ def contents(items):
         seen.add(real)
         # Finder starts this in /, and home/<account>/... is no name for a file in a zip.
         base = here if top.is_relative_to(here) and top != here and here not in Path.home().parents else top.parent
-        name = str(path.relative_to(base))
-        if name in names:
-            name = str(path).lstrip("/")
+        relative = path.relative_to(base)
+        name = str(relative)
+        number = 1
+        while name in names:
+            number += 1
+            name = str(relative.with_name(f"{relative.stem} ({number}){relative.suffix}"))
         names.add(name)
         rows.append((path, name))
 
@@ -223,7 +226,7 @@ def main(args=None):
     p.add_argument("-s", "--subject")
     p.add_argument("-m", "--message", help="a text above the list of files")
     p.add_argument("-n", "--dry-run", action="store_true", help="show what would be sent, and send nothing")
-    p.add_argument("--setup", action="store_true", help="set or change the Gmail address and app password; the same as: mailme password [APP PASSWORD]")
+    p.add_argument("--setup", action="store_true", help="set or change the Gmail address and app password; the same as: mailme password")
     p.add_argument("--forget", action="store_true", help="remove them from the keyring")
     o = p.parse_args(args)
     if o.forget:

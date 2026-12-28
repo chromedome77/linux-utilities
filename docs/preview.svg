@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1060" height="310" viewBox="0 0 1060 310" role="img" aria-labelledby="title desc">
+  <title id="title">Find mailme and preview two attachments with matching names</title>
+  <desc id="desc">A dry run lists notes.txt and notes (2).txt inside the ZIP. No mail is sent.</desc>
+  <rect width="1060" height="310" fill="#0d1929" rx="17"/>
+  <path d="M0 56H1060" stroke="#2b425c"/>
+  <g fill="#91a8c1"><circle cx="35" cy="28" r="6"/><circle cx="56" cy="28" r="6"/><circle cx="77" cy="28" r="6"/></g>
+  <g font-family="DejaVu Sans Mono, monospace" font-size="22" fill="#d6e2f2">
+    <text x="530" y="35" font-size="17" text-anchor="middle" fill="#a7c0d8">Linux Utilities</text>
+    <text x="1018" y="35" text-anchor="end" font-size="17" fill="#64e8c7">DRY RUN</text>
+    <text x="31" y="99"><tspan fill="#64e8c7">$</tspan> <tspan fill="#fff" font-weight="bold">./tools</tspan> mail <tspan fill="#98badc">&lt;/dev/null</tspan></text>
+    <text x="58" y="132" font-size="21">1  <tspan fill="#b59cff" font-weight="bold">mailme</tspan>  Zips files and folders and mails them to you through Gmail</text>
+    <text x="31" y="184"><tspan fill="#64e8c7">$</tspan> <tspan fill="#fff" font-weight="bold">./mailme</tspan> <tspan fill="#ffd38a">-n</tspan> ../sample/east/notes.txt ../sample/west/notes.txt</text>
+    <text x="31" y="217">Would send files-2026-12-28-1821.zip (2 files, 1 KB):</text>
+    <text x="58" y="250">notes.txt</text>
+    <text x="58" y="281">notes <tspan fill="#64e8c7" font-weight="bold">(2)</tspan>.txt</text>
+  </g>
+</svg>

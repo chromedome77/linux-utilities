@@ -57,6 +57,16 @@ class Mailme(Case):
         self.assertEqual(len({n for _, n in rows}), 4)
         self.assertFalse([n for _, n in rows if n.startswith(("/", "..")) or ".." in n.split("/")])
 
+    def test_duplicate_names_keep_private_parents_out_of_zip_and_listing(self):
+        Path("a (2).txt").write_text("B")
+        paths = [os.path.abspath(p) for p in ("a.txt", "a (2).txt", "other/a.txt")]
+        os.chdir("/")
+        _, data, rows, _ = E.attachment(E.find(paths))
+        with zipfile.ZipFile(io.BytesIO(data)) as box:
+            self.assertEqual(box.namelist(), ["a.txt", "a (2).txt", "a (3).txt"])
+            self.assertEqual(box.namelist(), [name for _, name in rows])
+            self.assertEqual(box.read("a (3).txt"), b"OA")
+
     def test_from_the_root_as_finder_does(self):
         paths = [os.path.abspath(p) for p in ("a.txt", "dir")]
         os.chdir("/")

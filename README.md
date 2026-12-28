@@ -1,17 +1,26 @@
 # Linux Utilities
 
-**22 commands** across the Linux and Nautica OS projects. This repository ships [`tools`](tools) and [`mailme`](mailme). The [command catalog](#command-catalog) also covers 20 commands installed separately.
+Find a command by keyword with [`tools`](tools). Pack files into a ZIP, check the contents and send it through Gmail with [`mailme`](mailme).
+
+[Download source ZIP](https://github.com/chromedome77/linux-utilities/archive/refs/heads/main.zip) · [Try it locally](#try-it-locally) · [Browse all 22 commands](#command-catalog)
+
+![Terminal example of tools finding mailme and a dry run giving two files with identical names distinct ZIP entries](docs/preview.svg)
+
+**Two commands ship here.** The [command catalog](#command-catalog) also covers 20 commands installed separately across the Linux and Nautica OS projects.
 
 > **Alpha** · Tested on Arch Linux. Interfaces may change.
 
 ## Try it locally
 
-From the repository directory, search the menu and preview an attachment. These examples run without installing anything or sending email.
+With Python 3 available, open the extracted repository directory, search the menu and preview an attachment. These examples run without installing anything or sending email.
 
 ```sh
+chmod +x tools mailme
 ./tools mail </dev/null
 ./mailme --dry-run README.md
 ```
+
+When two files would have the same ZIP entry, `mailme` adds a number, such as `notes (2).txt`. This keeps the second file’s absolute path out of both the archive and the message. Use `-n` or `--dry-run` to check the names before sending.
 
 ## Command catalog
 
