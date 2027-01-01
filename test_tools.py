@@ -202,7 +202,7 @@ class Tools(Case):
     def test_search(self):
         with mock.patch.object(T, "MINE", T.HERE):
             tools = T.load()
-        self.assertEqual((sorted(tools), T.search(tools, "gmail zip")), (["mailme", "tools"], ["mailme"]))
+        self.assertEqual((sorted(tools), T.search(tools, "gmail zip")), (["bwjail", "mailme", "tools"], ["mailme"]))
 
 
 if __name__ == "__main__":

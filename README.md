@@ -1,12 +1,12 @@
 # Linux Utilities
 
-Find a command by keyword with [`tools`](tools). Pack files into a ZIP, check the contents and send it through Gmail with [`mailme`](mailme).
+Find a command by keyword with [`tools`](tools). Pack files into a ZIP, check the contents and send it through Gmail with [`mailme`](mailme). Run a `bwrap` sandbox as a FreeBSD jail with [`bwjail`](bwjail).
 
-[Download source ZIP](https://github.com/chromedome77/linux-utilities/archive/refs/heads/main.zip) · [Try it locally](#try-it-locally) · [Browse all 22 commands](#command-catalog)
+[Download source ZIP](https://github.com/chromedome77/linux-utilities/archive/refs/heads/main.zip) · [Try it locally](#try-it-locally) · [Browse all 23 commands](#command-catalog)
 
 ![Terminal example of tools finding mailme and a dry run giving two files with identical names distinct ZIP entries](docs/preview.svg)
 
-**Two commands ship here.** The [command catalog](#command-catalog) also covers 20 commands installed separately across the Linux and Nautica OS projects.
+**Three commands ship here.** The [command catalog](#command-catalog) also covers 20 commands installed separately across the Linux and Nautica OS projects.
 
 > **Alpha** · Tested on Arch Linux. Interfaces may change.
 
@@ -30,6 +30,7 @@ When two files would have the same ZIP entry, `mailme` adds a number, such as `n
 | --- | --- | --- |
 | [`tools`](tools) | Finds and runs registered utilities by name or keyword. | `tools mail` |
 | [`mailme`](mailme) | Packages files and folders and sends them through Gmail. | `mailme -n notes.txt` |
+| [`bwjail`](bwjail) | Runs a `bwrap` command as a FreeBSD jail, or shows what it would build. | `bwjail check -- bwrap …` |
 
 `emailme` is an alias for `mailme`. The count treats aliases, subcommands and shell built-ins as part of their parent command.
 
@@ -60,9 +61,37 @@ These commands come from other projects or desktop packages. Cloning this reposi
 | Updates | `pacific-autoupdate` | Reviews available updates and manages the automatic update schedule. |
 | Shell | `shoal` | Starts an interactive shell with suggestions, folder shortcuts, aliases and keyring access. |
 
-## Set up the two included commands
+## Linux programs in a FreeBSD jail
 
-Clone this repository into `~/Tools`. The commands use Python 3. Gmail setup needs `secret-tool` from `libsecret` and an unlocked keyring. Spotlight launchers use `foot`. System-wide installation uses Pacific Admin or `pkexec`.
+`bwjail` reads an ordinary [bubblewrap](https://github.com/containers/bubblewrap) command and builds the same walls on FreeBSD from a jail, read-only mounts, device rules and a network of its own. An option it doesn't know stops the start.
+
+See the plan on any system, without special rights:
+
+```sh
+chmod +x bwjail
+./bwjail check -- bwrap --unshare-all --cap-drop ALL --clearenv --ro-bind /usr /usr -- /usr/bin/true
+```
+
+On FreeBSD, install Python 3 and a Linux system with `pkg install python3 linux-rl9`, then load what the jail needs with `kldload -n linux64 nullfs tmpfs linprocfs fdescfs`. Run this as root with the name of an ordinary account:
+
+```sh
+./bwjail run --user ann -- bwrap --unshare-all --cap-drop ALL --clearenv \
+  --ro-bind /usr /usr --ro-bind /etc /etc --symlink usr/lib64 /lib64 \
+  --proc /proc --dev /dev --tmpfs /tmp -- /usr/bin/cat /etc/os-release
+```
+
+**Experimental.** Tested with command-line programs on FreeBSD 15.2 in a virtual machine. Know its limits before you rely on it:
+
+- FreeBSD has no system call filter for Linux programs. A command with `--seccomp` stops unless you add `--without "system call filter"`.
+- With `--share-net`, the program also reaches services on the computer itself. Names on the internet need `/compat/linux/etc/resolv.conf`.
+- Paths are checked before they are mounted, and a program running at the same moment could swap them in between. Run only commands you chose yourself, and don't offer `bwjail` to others through `sudo`.
+- Windows, sound and graphics are untested.
+
+[`escape/freebsd.py`](escape/freebsd.py) runs a [probe](escape/probe.c) that tries to get out of the jail, with and without walls. It adds a test account, so use a FreeBSD that you can throw away.
+
+## Set up the included commands
+
+Clone this repository into `~/Tools`. The commands use Python 3, and `bwjail run` needs FreeBSD. Gmail setup needs `secret-tool` from `libsecret` and an unlocked keyring. Spotlight launchers use `foot`. System-wide installation uses Pacific Admin or `pkexec`.
 
 1. Review the executable files in `~/Tools`. Everyone on the machine can read installed copies. Keep credentials and personal data out of these files.
 2. Run `./tools` in that folder. Approve the copy to install commands in `/usr/local/bin` and Spotlight launchers in `/usr/local/share/applications`. Use `./tools --sync` to synchronize without opening the menu. The installer preserves system commands and other accounts’ tools.
@@ -83,7 +112,7 @@ Place an executable in `~/Tools`, add the following metadata near the top and ru
 
 ## Tests
 
-Run `python3 -m unittest` from the repository directory.
+Run `python3 -m unittest` from the repository directory. The jail itself is tested on FreeBSD with `escape/freebsd.py`.
 
 ## License
 

@@ -1,0 +1,362 @@
+#!/usr/bin/env python3
+# title: Jail for a bwrap Command
+# about: Runs a bubblewrap command as a FreeBSD jail, or shows what it would build
+# usage: bwjail check|run [--user NAME] -- bwrap OPTIONS... -- PROGRAM
+# keywords: sandbox, jail, freebsd, bubblewrap, bwrap, isolation, linux
+# icon: security-high
+"""Carries out a bubblewrap command as a FreeBSD jail.
+
+    bwjail check -- bwrap OPTIONS... -- PROGRAM                shows what would be built. Needs no rights and runs on any system
+    bwjail run --user NAME -- bwrap OPTIONS... -- PROGRAM      as root on FreeBSD: builds it, runs the program as NAME, takes it down again
+
+Every word of the command must be known. One that isn't stops the start, as a wall that is skipped quietly would be worse than no app.
+What FreeBSD has no counterpart for stops it too, unless it is accepted by name: --without "system call filter".
+
+Linux programs come from /compat/linux (pkg install linux-rl9), which needs an /etc/resolv.conf of its own for names on the internet.
+A program with --share-net shares the computer's network, so it also reaches the computer's own ports.
+Root mounts what the command names, after a check that NAME could open it. Don't let others choose the command, for example through sudo rules."""
+from dataclasses import dataclass, field
+import argparse
+import ctypes
+import json
+import os
+from pathlib import Path, PurePosixPath
+import subprocess
+import sys
+import tempfile
+
+LINUX = "/compat/linux"                     # the Linux programs and their settings. FreeBSD's own are never shown to a Linux app
+SYSTEM = ("usr", "etc", "opt", "nix", "bin", "sbin", "lib", "lib32", "lib64", "sys", "var")
+DEVICES = "null zero full random urandom fd fd/* stdin stdout stderr ptmx pts pts/* tty shm".split()
+WALLS = {"--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup-try", "--unshare-cgroup"}
+# Always there in a jail of ours: no children, no rights of root, a session of its own, and an end with the process that started it.
+GIVEN = {"--die-with-parent", "--new-session", "--disable-userns", "--clearenv"}
+MUST = {"--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-uts"}
+
+
+class Refused(Exception):
+    pass
+
+
+@dataclass
+class Plan:
+    steps: list = field(default_factory=list)       # (kind, source, target, options), in bubblewrap's order as later ones cover earlier ones
+    devices: list = field(default_factory=list)
+    env: dict = field(default_factory=dict)
+    argv: list = field(default_factory=list)
+    missing: list = field(default_factory=list)
+    network: bool = True
+    hostname: str = "isolated"
+    folder: str = "/"
+
+
+def clean(path):
+    p = PurePosixPath(path)
+    if not p.is_absolute() or ".." in p.parts or "\0" in path:
+        raise Refused(f"Not a plain path: {path!r}")
+    if str(p).strip("/") == "":
+        raise Refused("The whole system can't be shared or covered")
+    return "/"+str(p).strip("/")
+
+
+def outside(path):
+    """Where a Linux path is on FreeBSD."""
+    path = clean(path)
+    return LINUX+path if path.split("/")[1] in SYSTEM else path
+
+
+def plan(command):
+    words, made = iter(command[1:]), Plan()
+    seen, perms, size = set(), None, None
+    def take():
+        try:
+            return next(words)
+        except StopIteration:
+            raise Refused("The command ends too early") from None
+    for word in words:
+        if word == "--":
+            made.argv = list(words)
+            break
+        if word == "--unshare-all":
+            seen |= MUST
+            made.network = False
+        elif word == "--unshare-net":
+            made.network = False
+        elif word == "--share-net":
+            made.network = True
+        elif word in WALLS or word in GIVEN:
+            seen.add(word)
+        elif word == "--cap-drop":
+            if take() != "ALL":
+                raise Refused("Only all rights can be dropped")
+            seen.add(word)
+        elif word == "--perms":
+            perms = int(take(), 8)
+        elif word == "--size":
+            size = int(take())
+        elif word in ("--tmpfs", "--dir"):
+            made.steps.append((word[2:], None, clean(take()), {"mode": 0o755 if perms is None else perms, "size": size}))
+            perms = size = None
+        elif word == "--proc":
+            made.steps.append(("proc", None, clean(take()), {}))
+        elif word == "--dev":
+            made.steps.append(("dev", None, clean(take()), {}))
+        elif word == "--symlink":
+            made.steps.append(("symlink", take(), clean(take()), {}))
+        elif word in ("--dev-bind", "--dev-bind-try"):
+            source, target = clean(take()), clean(take())
+            if source != target or not source.startswith("/dev/"):
+                raise Refused(f"A device under another name: {target}")
+            made.devices.append(source[5:])
+        elif word in ("--bind", "--bind-try", "--ro-bind", "--ro-bind-try"):
+            source, target = outside(take()), clean(take())
+            made.steps.append(("bind", source, target, {"write": word.startswith("--bind"), "try": word.endswith("-try")}))
+        elif word == "--setenv":
+            name = take()
+            made.env[name] = take()
+        elif word == "--hostname":
+            made.hostname = take()
+        elif word == "--chdir":
+            made.folder = clean(take())
+        elif word == "--info-fd":       # the number of the process, which run() knows
+            take()
+        elif word == "--seccomp":
+            take()
+            made.missing.append("system call filter")
+        else:
+            raise Refused(f"Unknown to jails: {word}")
+    if not made.argv or not made.argv[0].startswith("/"):
+        raise Refused("The program needs its full path, after --")
+    if absent := (MUST | {"--cap-drop", "--clearenv"})-seen:
+        raise Refused("Jails always have these walls, but the command doesn't ask for them: "+" ".join(sorted(absent)))
+    return made
+
+
+def visible(steps, exists=os.path.exists):
+    """The steps without those that a later mount covers completely. Nobody could see them, and nullfs refuses to put a folder over itself."""
+    kept, covers = [], []
+    for step in reversed(steps):
+        kind, source, target, more = step
+        if kind == "bind" and more["try"] and not exists(source):
+            continue
+        if any(target == c or target.startswith(c.rstrip("/")+"/") for c in covers):
+            continue
+        kept.append(step)
+        if kind in ("bind", "tmpfs", "proc", "dev"):
+            covers.append(target)
+    return kept[::-1]
+
+
+# ------------------------------------------------------------------ FreeBSD, as root
+
+def tool(*words, **more):
+    done = subprocess.run(words, capture_output=True, text=True, **more)
+    if done.returncode:
+        raise Refused(f"{' '.join(words[:3])}: {done.stderr.strip()}")
+    return done.stdout.strip()
+
+
+def allowed(source, write, person):
+    """Whether the person could open this without us. Root mounts it, and must not become a way around the rights of files."""
+    child = os.fork()
+    if not child:
+        try:
+            person()
+            os._exit(0 if os.access(source, os.R_OK | (os.W_OK if write else 0)) else 1)
+        finally:
+            os._exit(2)
+    return os.waitpid(child, 0)[1] == 0
+
+
+class Jail:
+    def __init__(self, made, uid):
+        import pwd
+        self.plan, self.who = made, pwd.getpwuid(uid)
+        if uid == 0:
+            raise Refused("Apps never run as root")
+        self.mounts, self.ours, self.rules, self.number = [], [], None, None
+        self.root = Path(tempfile.mkdtemp(prefix="space.", dir="/var/run"))
+        self.libc = ctypes.CDLL(None, use_errno=True)
+
+    def person(self):
+        os.setgroups(os.getgrouplist(self.who.pw_name, self.who.pw_gid))
+        os.setgid(self.who.pw_gid)
+        os.setuid(self.who.pw_uid)
+
+    def spot(self, target, folder):
+        """The place for a mount. No link on the way: an app can leave one in its home folder, and root would follow it out of the jail."""
+        here, inner = self.root, PurePosixPath(target).relative_to("/").parts
+        for n, part in enumerate(inner):
+            here /= part
+            if here.is_symlink():
+                raise Refused(f"A link on the way to {target}")
+            if not here.exists():
+                # Only in folders made for this start. Nothing is made as root among the person's files.
+                if not self.fresh(here.parent):
+                    raise Refused(f"No place for {target}")
+                if n+1 < len(inner) or folder:
+                    here.mkdir(mode=0o755)
+                else:
+                    here.touch(0o644)
+        return here
+
+    def fresh(self, path):
+        cover = max((m for m in self.mounts if path == m or m in path.parents), key=lambda m: len(m.parts))
+        return cover in self.ours
+
+    def mount(self, kind, source, place, *options, ours=False):
+        tool("/sbin/mount", "-t", kind, *(w for o in ("nosuid", *options) for w in ("-o", o)), source, str(place))
+        self.mounts.append(place)
+        if ours:
+            self.ours.append(place)
+
+    def devfs(self, place):
+        for number in range(6000, 60000):
+            if not tool("/sbin/devfs", "rule", "-s", str(number), "show"):
+                break
+        self.rules = str(number)
+        tool("/sbin/devfs", "rule", "-s", self.rules, "add", "hide")
+        for name in (*DEVICES, *self.plan.devices):
+            for path in {name, *(str(p) for p in PurePosixPath(name).parents if str(p) != ".")}:
+                tool("/sbin/devfs", "rule", "-s", self.rules, "add", "path", path, "unhide")
+        self.mount("devfs", "devfs", place, "ruleset="+self.rules)
+        self.mount("tmpfs", "tmpfs", place/"shm", "mode=1777", ours=True)
+        self.mount("fdescfs", "fdescfs", place/"fd", "linrdlnk")
+
+    def build(self):
+        self.mount("tmpfs", "tmpfs", self.root, "mode=755", "size=64m", ours=True)
+        for kind, source, target, more in visible(self.plan.steps):
+            if kind == "symlink":
+                self.spot(str(PurePosixPath(target).parent), True)
+                # /lib64 and its like lead where they do in this Linux system, which needn't be built like the one that the command was made for.
+                there = outside(target)
+                os.symlink(os.readlink(there) if os.path.islink(there) and there != target and target.count("/") == 1 else source, self.root/target[1:])
+                continue
+            if kind == "bind":
+                source = os.path.realpath(source)
+                if not os.path.exists(source):
+                    raise Refused(f"Not there: {source}")
+                if not allowed(source, more["write"], self.person):
+                    raise Refused(f"Not the person's to share: {source}")
+                self.mount("nullfs", source, self.spot(target, os.path.isdir(source)), "rw" if more["write"] else "ro")
+                continue
+            place = self.spot(target, True)
+            if kind == "proc":
+                self.mount("linprocfs", "linprocfs", place)
+            elif kind == "dev":
+                self.devfs(place)
+            else:
+                if kind == "tmpfs":
+                    self.mount("tmpfs", "tmpfs", place, f"mode={more['mode']:o}", *([f"size={more['size']}"] if more["size"] else []), ours=True)
+                place.chmod(more["mode"])
+                # bubblewrap makes everything as the person. What lies above stays root's.
+                os.chown(place, self.who.pw_uid, self.who.pw_gid)
+
+    def start(self):
+        net = ["ip4=inherit", "ip6=inherit"] if self.plan.network else ["vnet=new"]
+        self.number = tool("/usr/sbin/jail", "-i", "-c", "persist", "path="+str(self.root), "name="+self.root.name.replace(".", "_"), "host.hostname="+self.plan.hostname,
+                           "children.max=0", "enforce_statfs=2", "allow.noset_hostname", "allow.noreserved_ports",
+                           "allow.nounprivileged_proc_debug", "sysvshm=new", "sysvsem=new", "sysvmsg=new", "devfs_ruleset="+(self.rules or "4"), *net).split()[-1]
+        if not self.plan.network:
+            tool("/sbin/ifconfig", "-j", self.number, "lo0", "inet", "127.0.0.1/8", "up")
+
+    def lock(self):
+        """Root has no powers in the jail from here on. Only now, as the address and the change to the person need them."""
+        tool("/usr/sbin/jail", "-m", "jid="+self.number, "allow.nosuser", "securelevel=3")
+
+    def enter(self, keep, ready, go):
+        """In the child: into the jail, then down to the person, then no way up again. The app starts when the jail is locked."""
+        on, end = ctypes.c_int(1), ctypes.c_int(9)
+        os.setsid()
+        if self.libc.procctl(0, ctypes.c_int64(0), 11, ctypes.byref(end)) or self.libc.jail_attach(int(self.number)):     # 11: PROC_PDEATHSIG_CTL
+            raise OSError(ctypes.get_errno(), "jail")
+        self.person()
+        if self.libc.procctl(0, ctypes.c_int64(0), 19, ctypes.byref(on)):       # 19: PROC_NO_NEW_PRIVS_CTL
+            raise OSError(ctypes.get_errno(), "rights")
+        os.write(ready, b"1")
+        if not os.read(go, 1):
+            raise OSError("The jail wasn't locked")
+        os.chdir(self.plan.folder)
+        for number in range(3, 1024):
+            if number not in keep:
+                try:
+                    os.close(number)
+                except OSError:
+                    pass
+        os.execve(self.plan.argv[0], self.plan.argv, self.plan.env)
+
+    def close(self):
+        if self.number:
+            subprocess.run(["/usr/sbin/jail", "-r", self.number], capture_output=True)
+        for place in reversed(self.mounts):
+            if subprocess.run(["/sbin/umount", str(place)], capture_output=True).returncode:
+                subprocess.run(["/sbin/umount", "-f", str(place)], capture_output=True)
+        if self.rules:
+            subprocess.run(["/sbin/devfs", "rule", "-s", self.rules, "delset"], capture_output=True)
+        # Never a tree: if a mount stayed, the person's files would be in it.
+        try:
+            self.root.rmdir()
+        except OSError as left:
+            print(f"Left behind: {left}", file=sys.stderr)
+
+
+def run(made, uid, without=(), keep=()):
+    if gap := set(made.missing)-set(without):
+        raise Refused("FreeBSD has nothing for: "+", ".join(sorted(gap)))
+    jail = Jail(made, uid)
+    try:
+        jail.build()
+        jail.start()
+        (told, ready), (go, locked) = os.pipe(), os.pipe()
+        child = os.fork()
+        if not child:
+            try:
+                os.close(told)
+                os.close(locked)
+                jail.enter(keep, ready, go)
+            except BaseException as error:
+                print(error, file=sys.stderr)
+            os._exit(126)
+        os.close(ready)
+        os.close(go)
+        try:
+            if os.read(told, 1):
+                jail.lock()
+                os.write(locked, b"1")
+        finally:
+            os.close(told)
+            os.close(locked)        # without the word before it, the child gives up
+        return os.waitstatus_to_exitcode(os.waitpid(child, 0)[1])
+    finally:
+        jail.close()
+
+
+def main():
+    words = argparse.ArgumentParser(prog="bwjail", description="Runs a bubblewrap command as a FreeBSD jail.")
+    words.add_argument("what", choices=("check", "run"))
+    words.add_argument("--user", help="who the program runs as, never root")
+    words.add_argument("--without", action="append", default=[], metavar="GAP", help="accept a wall that FreeBSD doesn't have")
+    mine, command = (sys.argv[1:sys.argv.index("--")], sys.argv[sys.argv.index("--")+1:]) if "--" in sys.argv else (sys.argv[1:], [])
+    given = words.parse_args(mine)
+    try:
+        if not command or os.path.basename(command[0]) != "bwrap":
+            raise Refused("Give the bwrap command after --")
+        made = plan(command)
+        if given.what == "check":
+            print(json.dumps(vars(made), indent=1))
+            return 0
+        if not sys.platform.startswith("freebsd") or os.geteuid():
+            raise Refused("run needs FreeBSD and root. check works everywhere")
+        import pwd
+        try:
+            uid = pwd.getpwnam(given.user or "").pw_uid
+        except KeyError:
+            raise Refused("Name an account with --user") from None
+        return run(made, uid, given.without)
+    except Refused as no:
+        print("bwjail:", no, file=sys.stderr)
+        return 125
+
+
+if __name__ == "__main__":
+    sys.exit(main())
